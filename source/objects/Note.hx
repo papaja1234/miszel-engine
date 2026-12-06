@@ -355,7 +355,44 @@ class Note extends FlxSprite
 	static var _lastValidChecked:String; //optimization
 	public var originalHeight:Float = 6;
 	public var correctionOffset:Float = 0; //dont mess with this
-	public function reloadNote(texture:String = '', postfix:String = '') {
+	#if BROWSER_BUILD
+	var browserTextureMod:String;
+
+	public function setBrowserTexture(value:String, mod:String):Bool
+	{
+		var previous = Mods.currentModDirectory;
+		Mods.currentModDirectory = mod;
+		var image = PlayState.isPixelStage ? 'pixelUI/$value' + (isSustainNote ? 'ENDS' : '') : value;
+		var exists = Paths.browserModImage('images/$image.png') != null
+			&& (PlayState.isPixelStage || openfl.utils.Assets.exists(Paths.getPath('images/$image.xml', TEXT), TEXT));
+		Mods.currentModDirectory = previous;
+		if (!exists) return false;
+		browserTextureMod = mod;
+		if (texture == value) reloadNote(value);
+		else texture = value;
+		return true;
+	}
+	#end
+
+	public function reloadNote(texture:String = '', postfix:String = '')
+	{
+		#if BROWSER_BUILD
+		var previous = Mods.currentModDirectory;
+		if (browserTextureMod != null && texture != null && texture != '')
+			Mods.currentModDirectory = browserTextureMod;
+		try loadNoteTexture(texture, postfix)
+		catch (error:Dynamic)
+		{
+			Mods.currentModDirectory = previous;
+			throw error;
+		}
+		Mods.currentModDirectory = previous;
+		#else
+		loadNoteTexture(texture, postfix);
+		#end
+	}
+
+	function loadNoteTexture(texture:String, postfix:String) {
 		if(texture == null) texture = '';
 		if(postfix == null) postfix = '';
 

@@ -19,21 +19,34 @@ class BrowserLua
 	static var scripts:Map<String, (String, Dynamic, Dynamic, Dynamic, Dynamic) -> Dynamic> = [];
 	static var skipDialogueCountdown:Bool = false;
 	static var timers:Map<String, FlxTimer> = [];
-	static var sprites:Map<String, ModchartSprite> = [];
+	static var sprites:Map<String, FlxSprite> = [];
 	static var activeSong:PlayState;
 	static var scopedPaths:Array<String> = [];
 	static var runtimeReady:Future<Bool>;
+	static var globalsReady:Future<Bool>;
+	static var globalPacks:Array<String> = [];
+	static var missingNoteTextures:Map<String, Bool> = [];
+	static final chartScript = ~/^servermods\/([^\/]+)\/(custom_notetypes|custom_events)\/([^\/]+)\.lua$/;
 	static var compileScript:Dynamic;
 
 	public static function loadGlobalScripts():Void
 	{
-		var paths = globalScriptPaths(Assets.list(TEXT));
-		if (paths.length == 0) return;
+		if (globalsReady != null) return;
+		var files = Assets.list(TEXT);
+		globalPacks = readGlobalPacks(files);
+		var scriptPath = ~/^servermods\/([^\/]+)\/scripts\/[^\/]+\.lua$/;
+		var paths = [for (path in files) if (scriptPath.match(path) && globalPacks.contains(scriptPath.matched(1))) path];
+		if (paths.length == 0)
+		{
+			globalsReady = Future.withValue(true);
+			return;
+		}
+		var promise = new Promise<Bool>();
+		globalsReady = promise.future;
 		loadRuntime().onComplete(ready -> {
-			if (!ready) return;
-			for (path in paths)
-				Assets.loadText(path).onComplete(source -> registerScript(path, source))
-					.onError(error -> Browser.console.error('Could not read browser Lua script:', path, error));
+			if (ready)
+				for (path in paths) registerScript(path);
+			promise.complete(ready);
 		});
 	}
 
@@ -42,9 +55,11 @@ class BrowserLua
 		var stage = song.stage;
 		if (stage == null || stage == '')
 			stage = StageData.vanillaSongStage(Paths.formatToSongPath(Song.loadedSongName));
-		if (songScriptPaths(song.song, stage, Mods.currentModDirectory).length == 0)
-			return Future.withValue(true);
-		return loadRuntime();
+		loadGlobalScripts();
+		var needsRuntime = songScriptPaths(song.song, stage, Mods.currentModDirectory).length > 0
+			|| Lambda.exists(Assets.list(TEXT), path -> chartScript.match(path)
+				&& (chartScript.matched(1) == Mods.currentModDirectory || globalPacks.contains(chartScript.matched(1))));
+		return globalsReady.then(ready -> needsRuntime ? loadRuntime() : Future.withValue(ready));
 	}
 
 	static function loadRuntime():Future<Bool>
@@ -59,11 +74,19 @@ class BrowserLua
 		runtime.onload = _ -> {
 			// Fengari's JS bridge passes the receiver before the explicit arguments.
 			compileScript = js.Syntax.code("window.fengari.load({0})", "
-local _, source, path, readProperty, writeProperty, startTimer, makeSprite, addSprite, addAnimation, playAnimation, fireEvent, transform, dialogue, haxeCode = ...
+local _, source, path, readProperty, writeProperty, startTimer, makeSprite, addSprite, addAnimation, playAnimation, fireEvent, transform, dialogue, haxeCode, api = ...
 local env = setmetatable({}, {__index = _G})
 env._G = env
 env.Function_Stop = '##PSYCHLUA_FUNCTIONSTOP'
 env.Function_Continue = '##PSYCHLUA_FUNCTIONCONTINUE'
+env.getPropertyFromGroup = function(group, index, field) return api(nil, 'groupRead', group, index, field) end
+env.setPropertyFromGroup = function(group, index, field, value) return api(nil, 'groupWrite', group, index, field, value) end
+for _, name in ipairs({'getSongPosition','addScore','debugPrint','makeGraphic','makeLuaText','setTextSize',
+    'setTextAlignment','setTextColor','setTextString','setObjectCamera','addLuaText','removeLuaText','removeLuaSprite'}) do
+    env[name] = function(...) return api(nil, name, ...) end
+end
+env.screenWidth = api(nil, 'width')
+env.screenHeight = api(nil, 'height')
 env.startDialogue = function(file, music) return dialogue(nil, file, music) end
 env.runHaxeCode = function(code) return haxeCode(nil, code) end
 env.getProperty = function(property) return readProperty(nil, property) end
@@ -99,6 +122,10 @@ env.characterPlayAnim = function(tag, name, force)
 end
 assert(load(source, '@' .. path, 't', env))()
 return function(_, event, first, second, third, fourth)
+    if event == 'onUpdate' or event == 'onUpdatePost' or event == 'onCreate' then
+        env.botPlay = second
+        env.playbackRate = third
+    end
     if event == 'onBeatHit' then env.curBeat = first end
     if event == 'onStartCountdown' then
         env.isStoryMode = first
@@ -110,8 +137,7 @@ return function(_, event, first, second, third, fourth)
     elseif event == 'onStartCountdown' then return callback()
     elseif event == 'onBeatHit' then callback(first, second)
     elseif event == 'onMoveCamera' then callback(first)
-    elseif event == 'onEvent' or event == 'opponentNoteHit' or event == 'goodNoteHit' then callback(first, second, third, fourth)
-    else callback(first, second, third) end
+    else return callback(first, second, third, fourth) end
 end
 ");
 			promise.complete(true);
@@ -130,9 +156,10 @@ end
 		{
 			var dispatch = compileScript(source ?? Assets.getText(path), path, getProperty, setProperty, runTimer,
 				makeSprite, addLuaSprite, addAnimationByPrefix, playAnim, triggerEvent, transformSprite, startDialogue,
-				(code:String) -> BrowserHaxe.run(activeSong, path, code));
+				(code:String) -> BrowserHaxe.run(activeSong, path, code),
+				(name:String, ?a:Dynamic, ?b:Dynamic, ?c:Dynamic, ?d:Dynamic, ?e:Dynamic) -> api(path, name, a, b, c, d, e));
 			scripts.set(path, dispatch);
-			if (activeSong != null) callScript(path, dispatch, 'onCreate');
+			if (activeSong != null) callScript(path, dispatch, 'onCreate', null, activeSong.cpuControlled, activeSong.playbackRate);
 		}
 		catch (error:Dynamic)
 		{
@@ -161,11 +188,12 @@ end
 	{
 		activeSong = game;
 		for (path => dispatch in scripts)
-			callScript(path, dispatch, 'onCreate');
+			callScript(path, dispatch, 'onCreate', null, activeSong.cpuControlled, activeSong.playbackRate);
 		if (compileScript != null)
 		{
 			var song = PlayState.SONG;
 			scopedPaths = songScriptPaths(song.song, song.stage, Mods.currentModDirectory);
+			scopedPaths = scopedPaths.concat(chartScripts(game));
 			for (path in scopedPaths) registerScript(path);
 		}
 	}
@@ -173,6 +201,7 @@ end
 	public static function destroyForSong(game:PlayState):Void
 	{
 		if (activeSong != game) return;
+		dispatchGameplay('onDestroy');
 		activeSong = null;
 		BrowserHaxe.clear();
 		skipDialogueCountdown = false;
@@ -351,15 +380,181 @@ end
 		return key;
 	}
 
+	static function chartScripts(game:PlayState):Array<String>
+	{
+		var types:Map<String, Bool> = [];
+		var events:Map<String, Bool> = [];
+		for (note in game.unspawnNotes) types.set(note.noteType, true);
+		for (event in game.eventNotes) events.set(event.event, true);
+		var files = Assets.list(TEXT);
+		var result:Array<String> = [];
+		var loaded:Map<String, Bool> = [];
+		for (pack in [Mods.currentModDirectory].concat(globalPacks))
+		{
+			for (file in files)
+			{
+				if (!chartScript.match(file) || chartScript.matched(1) != pack) continue;
+				var folder = chartScript.matched(2);
+				var name = chartScript.matched(3);
+				var key = '$folder/$name';
+				if (loaded.exists(key) || !(folder == 'custom_notetypes' ? types : events).exists(name)) continue;
+				loaded.set(key, true);
+				result.push(file);
+			}
+		}
+		return result;
+	}
+
+	public static function dispatchGameplay(event:String, ?first:Dynamic, ?second:Dynamic, ?third:Dynamic, ?fourth:Dynamic):Bool
+	{
+		if (activeSong == null) return false;
+		var stop = false;
+		for (path => dispatch in scripts)
+			if (callScript(path, dispatch, event, first, second, third, fourth) == LuaUtils.Function_Stop) stop = true;
+		return stop;
+	}
+
+	public static function update(event:String, elapsed:Float):Void
+	{
+		if (activeSong != null)
+			dispatchGameplay(event, elapsed, activeSong.cpuControlled, activeSong.playbackRate);
+	}
+
+	static function group(name:String):Array<Dynamic>
+	{
+		return switch (name)
+		{
+			case 'notes': cast activeSong.notes.members;
+			case 'unspawnNotes': cast activeSong.unspawnNotes;
+			case 'playerStrums': cast activeSong.playerStrums.members;
+			case 'eventNotes': cast activeSong.eventNotes;
+			default: null;
+		};
+	}
+
+	static function groupProperty(path:String, name:String, index:Int, field:String, write:Bool, value:Dynamic):Dynamic
+	{
+		var members = group(name);
+		var item = members == null ? null : members[index];
+		if (item == null) return write ? false : null;
+		if (field == 'rgbShader.enabled' && item is objects.Note)
+		{
+			var note:objects.Note = cast item;
+			if (write && note.rgbShader != null && (value is Bool)) note.rgbShader.enabled = value;
+			return note.rgbShader?.enabled;
+		}
+		switch (field)
+		{
+			case 'event' | 'value1' | 'value2' | 'rating' | 'mustPress' | 'isSustainNote' | 'noteData' | 'wasGoodHit'
+				| 'noteType' | 'sustainLength' | 'width':
+				return write ? false : Reflect.getProperty(item, field);
+			case 'x' | 'y' | 'angle' | 'alpha' | 'visible' | 'strumTime' | 'hitCausesMiss' | 'ignoreNote' | 'lowPriority'
+				| 'blockHit' | 'earlyHitMult' | 'lateHitMult' | 'hitHealth' | 'missHealth' | 'multAlpha' | 'multSpeed'
+				| 'offsetAngle' | 'texture':
+				if (!write) return Reflect.getProperty(item, field);
+				if (field == 'texture' && item is objects.Note && (value is String))
+				{
+					var note:objects.Note = cast item;
+					var owner = path.split('/')[1];
+					if (note.setBrowserTexture(value, owner)) return true;
+					for (pack in globalPacks)
+						if (pack != owner && note.setBrowserTexture(value, pack)) return true;
+					var key = '$owner:$value';
+					if (!missingNoteTextures.exists(key))
+					{
+						missingNoteTextures.set(key, true);
+						Browser.console.warn('Could not find custom note texture', value, 'requested by', path);
+					}
+					return false;
+				}
+				var old = Reflect.getProperty(item, field);
+				if ((old is Bool) && (value is Bool) || (old is Float) && (value is Float) && Math.isFinite(value))
+				{
+					Reflect.setProperty(item, field, value);
+					return true;
+				}
+			default:
+		}
+		return write ? false : null;
+	}
+
+	static function api(path:String, name:String, a:Dynamic, b:Dynamic, c:Dynamic, d:Dynamic, e:Dynamic):Dynamic
+	{
+		if (name == 'width') return FlxG.width;
+		if (name == 'height') return FlxG.height;
+		if (name == 'debugPrint') { Browser.console.log(a); return null; }
+		if (activeSong == null) return null;
+		var sprite = sprites.get(a);
+		var text:FlxText = (sprite is FlxText) ? cast sprite : null;
+		switch (name)
+		{
+			case 'groupRead' | 'groupWrite': return groupProperty(path, a, b, c, name == 'groupWrite', d);
+			case 'getSongPosition': return Conductor.songPosition;
+			case 'addScore':
+				activeSong.songScore += Std.int(a);
+				activeSong.RecalculateRating(false, false);
+			case 'makeGraphic':
+				if (sprite != null && b > 0 && c > 0 && b <= 4096 && c <= 4096)
+					sprite.makeGraphic(b, c, CoolUtil.colorFromString(d));
+			case 'makeLuaText':
+				if (sprite != null)
+				{
+					activeSong.remove(sprite, true);
+					sprite.destroy();
+				}
+				var label = new FlxText(d, e, FlxMath.bound(c, 0, 4096), b);
+				label.scrollFactor.set();
+				label.cameras = [activeSong.camHUD];
+				sprites.set(a, label);
+			case 'setTextSize': if (text != null) text.size = Std.int(FlxMath.bound(b, 1, 256));
+			case 'setTextAlignment': if (text != null) text.alignment = b;
+			case 'setTextColor': if (text != null) text.color = CoolUtil.colorFromString(b);
+			case 'setTextString': if (text != null) text.text = b;
+			case 'setObjectCamera':
+				if (sprite != null && b == 'hud') sprite.cameras = [activeSong.camHUD];
+			case 'addLuaText': return addLuaSprite(a, true);
+			case 'removeLuaText' | 'removeLuaSprite':
+				if (sprite != null)
+				{
+					activeSong.remove(sprite, true);
+					if (b != false)
+					{
+						sprites.remove(a);
+						sprite.destroy();
+					}
+				}
+			default: return false;
+		}
+		return true;
+	}
+
 	static function getProperty(property:String):Dynamic
 	{
 		var hud = PlayState.instance?.camHUD;
 		if (hud == null) return js.Syntax.code("undefined");
+		var parts = property.split('.');
+		if (parts.length == 2)
+		{
+			if (parts[1] == 'length' && activeSong != null)
+			{
+				if (parts[0] == 'playerStrums') return activeSong.playerStrums.length;
+				var members = group(parts[0]);
+				if (members != null) return members.length;
+			}
+			var sprite = sprites.get(parts[0]);
+			if (sprite != null && ['height', 'y', 'alpha', 'visible'].contains(parts[1]))
+				return Reflect.getProperty(sprite, parts[1]);
+		}
 		return switch (property)
 		{
 			case 'camHUD.alpha': hud.alpha;
 			case 'camHUD.visible': hud.visible;
 			case 'inCutscene': activeSong?.inCutscene;
+			case 'health': activeSong?.health;
+			case 'combo': activeSong?.combo;
+			case 'paused': activeSong?.paused;
+			case 'endingSong': activeSong?.endingSong;
+			case 'songSpeed': activeSong?.songSpeed;
 			case 'camFollow.x': activeSong?.camFollow?.x;
 			case 'camFollow.y': activeSong?.camFollow?.y;
 			default: js.Syntax.code("undefined");
@@ -370,6 +565,16 @@ end
 	{
 		var hud = PlayState.instance?.camHUD;
 		if (hud == null) return false;
+		var parts = property.split('.');
+		var sprite = parts.length == 2 ? sprites.get(parts[0]) : null;
+		if (sprite != null)
+		{
+			if (parts[1] == 'visible' && (value is Bool)) sprite.visible = value;
+			else if (parts[1] == 'alpha' && (value is Float) && Math.isFinite(value)) sprite.alpha = FlxMath.bound(value, 0, 1);
+			else if (parts[1] == 'y' && (value is Float) && Math.isFinite(value)) sprite.y = value;
+			else return false;
+			return true;
+		}
 		switch (property)
 		{
 			case 'camHUD.alpha':
@@ -381,6 +586,14 @@ end
 			case 'inCutscene':
 				if (activeSong == null || !(value is Bool)) return false;
 				activeSong.inCutscene = value;
+			case 'health' | 'combo' | 'songSpeed':
+				if (activeSong == null || !(value is Float) || !Math.isFinite(value)) return false;
+				switch (property)
+				{
+					case 'health': activeSong.health = value;
+					case 'combo': activeSong.combo = Std.int(value);
+					case 'songSpeed': if (value > 0) activeSong.songSpeed = value;
+				}
 			case 'camFollow.x' | 'camFollow.y':
 				var camera = activeSong?.camFollow;
 				if (camera == null || !(value is Float) || !Math.isFinite(value)) return false;
@@ -392,35 +605,26 @@ end
 		return true;
 	}
 
-	static function globalScriptPaths(assets:Array<String>):Array<String>
+	static function readGlobalPacks(assets:Array<String>):Array<String>
 	{
-		var scriptPath = ~/^(servermods\/[^\/]+)\/scripts\/[^\/]+\.lua$/;
-		var globalPacks:Map<String, Bool> = [];
-		var scripts:Array<String> = [];
+		var packPath = ~/^servermods\/([^\/]+)\/pack\.json$/;
+		var packs:Array<String> = [];
 		for (path in assets)
 		{
-			if (!scriptPath.match(path)) continue;
-			var packPath = scriptPath.matched(1) + '/pack.json';
-			if (!globalPacks.exists(packPath))
+			if (!packPath.match(path)) continue;
+			try
 			{
-				var runsGlobally = false;
-				if (Assets.exists(packPath, TEXT))
-				{
-					try
-					{
-						var pack = Json.parse(Assets.getText(packPath));
-						runsGlobally = pack != null && (pack.runsGlobally is Bool) && pack.runsGlobally;
-					}
-					catch (error:Dynamic)
-					{
-						Browser.console.warn('Could not read server mod metadata:', packPath, error);
-					}
-				}
-				globalPacks.set(packPath, runsGlobally);
+				var pack = Json.parse(Assets.getText(path));
+				if (pack != null && (pack.runsGlobally is Bool) && pack.runsGlobally)
+					packs.push(packPath.matched(1));
 			}
-			if (globalPacks.get(packPath)) scripts.push(path);
+			catch (error:Dynamic)
+			{
+				Browser.console.warn('Could not read server mod metadata:', path, error);
+			}
 		}
-		return scripts;
+		packs.sort(Reflect.compare);
+		return packs;
 	}
 
 	public static function onBeatHit(beat:Int, song:String):Void

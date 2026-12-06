@@ -527,34 +527,44 @@ class TitleState extends MusicBeatState
 					FlxG.sound.playMusic(Paths.music('freakyMenu'), 0);
 					FlxG.sound.music.fadeIn(4, 0, 0.7);
 				case 2:
-					createCoolText(['Psych Engine by'], 40);
+					createCoolText(['Miszel Engine by'], 40);
 				case 4:
-					addMoreText('Shadow Mario', 40);
-					addMoreText('Riveren', 40);
+					addMoreText('papaja1234', 40);
+					addMoreText('Friend (no github tho)', 40);
 				case 5:
 					deleteCoolText();
 				case 6:
-					createCoolText(['Not associated', 'with'], -40);
+					createCoolText(['Original Psych Engine by'], 40);
 				case 8:
-					addMoreText('newgrounds', -40);
-					ngSpr.visible = true;
+					addMoreText('Shadow Mario', 40);
+					addMoreText('Riveren', 40);
 				case 9:
 					deleteCoolText();
-					ngSpr.visible = false;
 				case 10:
-					createCoolText([curWacky[0]]);
+					createCoolText(['Not associated', 'with'], -40);
 				case 12:
-					addMoreText(curWacky[1]);
+					addMoreText('newgrounds', -40);
+					ngSpr.visible = true;
 				case 13:
 					deleteCoolText();
+					ngSpr.visible = false;
 				case 14:
-					addMoreText('Friday');
-				case 15:
-					addMoreText('Night');
+					createCoolText([curWacky[0]]);
 				case 16:
-					addMoreText('Funkin'); // credTextShit.text += '\nFunkin';
-
+					addMoreText(curWacky[1]);
 				case 17:
+					deleteCoolText();
+				case 18:
+					addMoreText('Friday');
+				case 19:
+					addMoreText('Night');
+				case 20:
+					addMoreText('Funkin'); // credTextShit.text += '\nFunkin';
+				#if BROWSER_BUILD
+				case 21:
+					addMoreText('HTML5 Build'); // credTextShit.text += '\nHTML5 Build';
+				#end
+				case 22:
 					skipIntro();
 			}
 		}

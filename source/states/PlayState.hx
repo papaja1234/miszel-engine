@@ -638,6 +638,9 @@ class PlayState extends MusicBeatState
 
 		stagesFunc(function(stage:BaseStage) stage.createPost());
 		callOnScripts('onCreatePost');
+		#if BROWSER_BUILD
+		backend.BrowserLua.dispatchGameplay('onCreatePost');
+		#end
 		
 		var splash:NoteSplash = new NoteSplash();
 		grpNoteSplashes.add(splash);
@@ -1755,6 +1758,9 @@ class PlayState extends MusicBeatState
 		}
 		else FlxG.camera.followLerp = 0;
 		callOnScripts('onUpdate', [elapsed]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.update('onUpdate', elapsed);
+		#end
 
 		super.update(elapsed);
 
@@ -1938,6 +1944,9 @@ class PlayState extends MusicBeatState
 
 		setOnScripts('botPlay', cpuControlled);
 		callOnScripts('onUpdatePost', [elapsed]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.update('onUpdatePost', elapsed);
+		#end
 	}
 
 	// Health icon updaters
@@ -2968,6 +2977,9 @@ class PlayState extends MusicBeatState
 
 		noteMissCommon(daNote.noteData, daNote);
 		stagesFunc(function(stage:BaseStage) stage.noteMiss(daNote));
+		#if BROWSER_BUILD
+		backend.BrowserLua.onNoteHit('noteMiss', notes.members.indexOf(daNote), daNote.noteData, daNote.noteType, daNote.isSustainNote);
+		#end
 		var result:Dynamic = callOnLuas('noteMiss', [notes.members.indexOf(daNote), daNote.noteData, daNote.noteType, daNote.isSustainNote]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('noteMiss', [daNote]);
 	}
@@ -2980,6 +2992,9 @@ class PlayState extends MusicBeatState
 		FlxG.sound.play(Paths.soundRandom('missnote', 1, 3), FlxG.random.float(0.1, 0.2));
 		stagesFunc(function(stage:BaseStage) stage.noteMissPress(direction));
 		callOnScripts('noteMissPress', [direction]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.dispatchGameplay('noteMissPress', direction);
+		#end
 	}
 
 	function noteMissCommon(direction:Int, note:Note = null)
@@ -3137,6 +3152,9 @@ class PlayState extends MusicBeatState
 		var leData:Int = Math.round(Math.abs(note.noteData));
 		var leType:String = note.noteType;
 
+		#if BROWSER_BUILD
+		if (backend.BrowserLua.dispatchGameplay('goodNoteHitPre', notes.members.indexOf(note), leData, leType, isSus)) return;
+		#end
 		var result:Dynamic = callOnLuas('goodNoteHitPre', [notes.members.indexOf(note), leData, leType, isSus]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) result = callOnHScript('goodNoteHitPre', [note]);
 

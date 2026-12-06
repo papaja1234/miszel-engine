@@ -22,6 +22,8 @@ class GameHandler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/servermods-index.json" or path.startswith("/servermods/"):
             self.send_header("Cache-Control", "no-store")
+        elif path in ("/", "/index.html", "/PsychEngine.js") or path.startswith("/manifest/"):
+            self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def send_head(self):
@@ -50,6 +52,31 @@ class GameHandler(SimpleHTTPRequestHandler):
         return BytesIO(body)
 
 
+class GameServer(ThreadingHTTPServer):
+    def __init__(self, address, handler, tls):
+        self.tls = tls
+        super().__init__(address, handler)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        print(f"[{address[0]}:{address[1]}] TCP connection accepted", flush=True)
+        return connection, address
+
+    def process_request_thread(self, connection, address):
+        if self.tls is not None:
+            peer = f"[{address[0]}:{address[1]}]"
+            try:
+                connection.settimeout(10)
+                connection = self.tls.wrap_socket(connection, server_side=True)
+                connection.settimeout(None)
+                print(f"{peer} HTTPS handshake complete ({connection.version()})", flush=True)
+            except OSError as error:
+                print(f"{peer} HTTPS handshake failed: {error}", flush=True)
+                connection.close()
+                return
+        super().process_request_thread(connection, address)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", help="IPv4 address to listen on")
@@ -70,9 +97,7 @@ def main():
     if not (root / "index.html").is_file():
         parser.error("Build HTML5 before starting the server.")
     handler = functools.partial(GameHandler, directory=root)
-    with ThreadingHTTPServer((args.bind, args.port), handler) as server:
-        if tls:
-            server.socket = tls.wrap_socket(server.socket, server_side=True)
+    with GameServer((args.bind, args.port), handler, tls) as server:
         scheme = "https" if tls else "http"
         print(f"Serving the game at {scheme}://{args.bind}:{server.server_port}/", flush=True)
         server.serve_forever()
