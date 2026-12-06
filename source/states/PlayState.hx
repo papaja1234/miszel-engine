@@ -23,8 +23,10 @@ import cutscenes.DialogueBoxPsych;
 
 import states.StoryMenuState;
 import states.FreeplayState;
+#if !BROWSER_BUILD
 import states.editors.ChartingState;
 import states.editors.CharacterEditorState;
+#end
 
 import substates.PauseSubState;
 import substates.GameOverSubstate;
@@ -201,6 +203,10 @@ class PlayState extends MusicBeatState
 
 	public var botplaySine:Float = 0;
 	public var botplayTxt:FlxText;
+	var usedBotplay:Bool = false;
+	#if BROWSER_BUILD
+	var autoPauseBeforeBotplay:Null<Bool> = null;
+	#end
 
 	public var iconP1:HealthIcon;
 	public var iconP2:HealthIcon;
@@ -218,6 +224,7 @@ class PlayState extends MusicBeatState
 
 	public static var campaignScore:Int = 0;
 	public static var campaignMisses:Int = 0;
+	public static var campaignUsedBotplay:Bool = false;
 	public static var seenCutscene:Bool = false;
 	public static var deathCounter:Int = 0;
 
@@ -302,7 +309,7 @@ class PlayState extends MusicBeatState
 		healthLoss = ClientPrefs.getGameplaySetting('healthloss');
 		instakillOnMiss = ClientPrefs.getGameplaySetting('instakill');
 		practiceMode = ClientPrefs.getGameplaySetting('practice');
-		cpuControlled = ClientPrefs.getGameplaySetting('botplay');
+		setBotplay(ClientPrefs.getGameplaySetting('botplay'));
 		guitarHeroSustains = ClientPrefs.data.guitarHeroSustains;
 
 		// var gameCam:FlxCamera = FlxG.camera;
@@ -608,6 +615,9 @@ class PlayState extends MusicBeatState
 			eventNotes.sort(sortByTime);
 		}
 
+		#if BROWSER_BUILD
+		backend.BrowserLua.createForSong(this);
+		#end
 		startCallback();
 		RecalculateRating(false, false);
 
@@ -658,6 +668,36 @@ class PlayState extends MusicBeatState
 		return value;
 	}
 
+	public function setBotplay(enabled:Bool):Void
+	{
+		cpuControlled = enabled;
+		if (enabled)
+		{
+			usedBotplay = true;
+			if (isStoryMode) campaignUsedBotplay = true;
+		}
+
+		#if BROWSER_BUILD
+		if (enabled && autoPauseBeforeBotplay == null)
+		{
+			autoPauseBeforeBotplay = FlxG.autoPause;
+			FlxG.autoPause = false;
+		}
+		else if (!enabled && autoPauseBeforeBotplay != null)
+		{
+			FlxG.autoPause = autoPauseBeforeBotplay;
+			autoPauseBeforeBotplay = null;
+		}
+		#end
+
+		if (botplayTxt != null)
+		{
+			botplayTxt.visible = enabled;
+			botplayTxt.alpha = 1;
+			botplaySine = 0;
+		}
+	}
+
 	function set_playbackRate(value:Float):Float
 	{
 		#if FLX_PITCH
@@ -678,7 +718,9 @@ class PlayState extends MusicBeatState
 		FlxG.animationTimeScale = value;
 		Conductor.offset = Reflect.hasField(PlayState.SONG, 'offset') ? (PlayState.SONG.offset / value) : 0;
 		Conductor.safeZoneOffset = (ClientPrefs.data.safeFrames / 60) * 1000 * value;
-		#if VIDEOS_ALLOWED
+		#if BROWSER_BUILD
+		if(videoCutscene != null) videoCutscene.setRate(value);
+		#elseif VIDEOS_ALLOWED
 		if(videoCutscene != null && videoCutscene.videoSprite != null) videoCutscene.videoSprite.bitmap.rate = value;
 		#end
 		setOnScripts('playbackRate', playbackRate);
@@ -829,24 +871,28 @@ class PlayState extends MusicBeatState
 	public var videoCutscene:VideoSprite = null;
 	public function startVideo(name:String, forMidSong:Bool = false, canSkip:Bool = true, loop:Bool = false, playOnLoad:Bool = true)
 	{
-		#if VIDEOS_ALLOWED
+		#if (VIDEOS_ALLOWED || BROWSER_BUILD)
 		inCutscene = !forMidSong;
 		canPause = forMidSong;
 
-		var foundFile:Bool = false;
 		var fileName:String = Paths.video(name);
-
-		#if sys
-		if (FileSystem.exists(fileName))
+		#if BROWSER_BUILD
+		// The media element reports missing or unsupported videos through its error event.
+		var foundFile = true;
+		#elseif sys
+		var foundFile = FileSystem.exists(fileName);
 		#else
-		if (OpenFlAssets.exists(fileName))
+		var foundFile = OpenFlAssets.exists(fileName);
 		#end
-		foundFile = true;
 
 		if (foundFile)
 		{
 			videoCutscene = new VideoSprite(fileName, forMidSong, canSkip, loop);
+			#if BROWSER_BUILD
+			if(forMidSong) videoCutscene.setRate(playbackRate);
+			#else
 			if(forMidSong) videoCutscene.videoSprite.bitmap.rate = playbackRate;
+			#end
 
 			// Finish callback
 			if (!forMidSong)
@@ -920,6 +966,9 @@ class PlayState extends MusicBeatState
 			psychDialogue.skipDialogueThing = skipDialogue;
 			psychDialogue.cameras = [camHUD];
 			add(psychDialogue);
+			#if BROWSER_BUILD
+			startNextDialogue();
+			#end
 		} else {
 			FlxG.log.warn('Your dialogue file is badly formatted!');
 			startAndEnd();
@@ -960,9 +1009,15 @@ class PlayState extends MusicBeatState
 			return false;
 		}
 
+		#if BROWSER_BUILD
+		var previouslySeen = seenCutscene;
+		#end
 		seenCutscene = true;
 		inCutscene = false;
 		var ret:Dynamic = callOnScripts('onStartCountdown', null, true);
+		#if BROWSER_BUILD
+		if (backend.BrowserLua.onStartCountdown(previouslySeen)) return false;
+		#end
 		if(ret != LuaUtils.Function_Stop) {
 			if (skipCountdown || startOnTime > 0) skipArrowStartTween = true;
 
@@ -1225,10 +1280,16 @@ class PlayState extends MusicBeatState
 	public function startNextDialogue() {
 		dialogueCount++;
 		callOnScripts('onNextDialogue', [dialogueCount]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.onDialogueLine('onNextDialogue', dialogueCount);
+		#end
 	}
 
 	public function skipDialogue() {
 		callOnScripts('onSkipDialogue', [dialogueCount]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.onDialogueLine('onSkipDialogue', dialogueCount);
+		#end
 	}
 
 	function startSong():Void
@@ -1572,6 +1633,9 @@ class PlayState extends MusicBeatState
 		stagesFunc(function(stage:BaseStage) stage.openSubState(SubState));
 		if (paused)
 		{
+			#if BROWSER_BUILD
+			if (videoCutscene != null) videoCutscene.pause();
+			#end
 			if (FlxG.sound.music != null)
 			{
 				FlxG.sound.music.pause();
@@ -1593,6 +1657,9 @@ class PlayState extends MusicBeatState
 		stagesFunc(function(stage:BaseStage) stage.closeSubState());
 		if (paused)
 		{
+			#if BROWSER_BUILD
+			if (videoCutscene != null) videoCutscene.resume();
+			#end
 			if (FlxG.sound.music != null && !startingSong && canResync)
 			{
 				resyncVocals();
@@ -1668,7 +1735,9 @@ class PlayState extends MusicBeatState
 	var startedCountdown:Bool = false;
 	var canPause:Bool = true;
 	var freezeCamera:Bool = false;
+	#if !BROWSER_BUILD
 	var allowDebugKeys:Bool = true;
+	#end
 
 	override public function update(elapsed:Float)
 	{
@@ -1705,6 +1774,7 @@ class PlayState extends MusicBeatState
 			}
 		}
 
+		#if !BROWSER_BUILD
 		if(!endingSong && !inCutscene && allowDebugKeys)
 		{
 			if (controls.justPressed('debug_1'))
@@ -1712,6 +1782,7 @@ class PlayState extends MusicBeatState
 			else if (controls.justPressed('debug_2'))
 				openCharacterEditor();
 		}
+		#end
 
 		if (healthBar.bounds.max != null && health > healthBar.bounds.max)
 			health = healthBar.bounds.max;
@@ -1936,6 +2007,7 @@ class PlayState extends MusicBeatState
 		#end
 	}
 
+	#if !BROWSER_BUILD
 	function openChartEditor()
 	{
 		canResync = false;
@@ -1976,6 +2048,7 @@ class PlayState extends MusicBeatState
 		#if DISCORD_ALLOWED DiscordClient.resetClientID(); #end
 		MusicBeatState.switchState(new CharacterEditorState(SONG.player2));
 	}
+	#end
 
 	public var isDead:Bool = false; //Don't mess with this on Lua!!!
 	public var gameOverTimer:FlxTimer;
@@ -1992,7 +2065,7 @@ class PlayState extends MusicBeatState
 				paused = true;
 				canResync = false;
 				canPause = false;
-				#if VIDEOS_ALLOWED
+				#if (VIDEOS_ALLOWED || BROWSER_BUILD)
 				if(videoCutscene != null)
 				{
 					videoCutscene.destroy();
@@ -2166,6 +2239,9 @@ class PlayState extends MusicBeatState
 				}
 
 			case 'Screen Shake':
+				#if BROWSER_BUILD
+				browserShakeEvents++;
+				#end
 				var valuesArray:Array<String> = [value1, value2];
 				var targetsArray:Array<FlxCamera> = [camGame, camHUD];
 				for (i in 0...targetsArray.length) {
@@ -2302,6 +2378,9 @@ class PlayState extends MusicBeatState
 
 		stagesFunc(function(stage:BaseStage) stage.eventCalled(eventName, value1, value2, flValue1, flValue2, strumTime));
 		callOnScripts('onEvent', [eventName, value1, value2, strumTime]);
+		#if BROWSER_BUILD
+		backend.BrowserLua.onEvent(eventName, value1, value2, strumTime);
+		#end
 	}
 
 	public function moveCameraSection(?sec:Null<Int>):Void {
@@ -2314,6 +2393,9 @@ class PlayState extends MusicBeatState
 		{
 			moveCameraToGirlfriend();
 			callOnScripts('onMoveCamera', ['gf']);
+			#if BROWSER_BUILD
+			backend.BrowserLua.onMoveCamera('gf');
+			#end
 			return;
 		}
 
@@ -2323,6 +2405,9 @@ class PlayState extends MusicBeatState
 			callOnScripts('onMoveCamera', ['dad']);
 		else
 			callOnScripts('onMoveCamera', ['boyfriend']);
+		#if BROWSER_BUILD
+		backend.BrowserLua.onMoveCamera(isDad ? 'dad' : 'boyfriend');
+		#end
 	}
 	
 	public function moveCameraToGirlfriend()
@@ -2435,20 +2520,26 @@ class PlayState extends MusicBeatState
 		if(ret != LuaUtils.Function_Stop && !transitioning)
 		{
 			#if !switch
-			var percent:Float = ratingPercent;
-			if(Math.isNaN(percent)) percent = 0;
-			Highscore.saveScore(Song.loadedSongName, songScore, storyDifficulty, percent);
+			if (!usedBotplay && !cpuControlled)
+			{
+				var percent:Float = ratingPercent;
+				if(Math.isNaN(percent)) percent = 0;
+				Highscore.saveScore(Song.loadedSongName, songScore, storyDifficulty, percent);
+			}
 			#end
 			playbackRate = 1;
 
+			#if !BROWSER_BUILD
 			if (chartingMode)
 			{
 				openChartEditor();
 				return false;
 			}
+			#end
 
 			if (isStoryMode)
 			{
+				if (cpuControlled) campaignUsedBotplay = true;
 				campaignScore += songScore;
 				campaignMisses += songMisses;
 
@@ -2464,7 +2555,7 @@ class PlayState extends MusicBeatState
 					MusicBeatState.switchState(new StoryMenuState());
 
 					// if ()
-					if(!ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay')) {
+					if(!ClientPrefs.getGameplaySetting('practice') && !campaignUsedBotplay) {
 						StoryMenuState.weekCompleted.set(WeekData.weeksList[storyWeek], true);
 						Highscore.saveWeekScore(WeekData.getWeekFileName(), campaignScore, storyDifficulty);
 
@@ -2972,6 +3063,20 @@ class PlayState extends MusicBeatState
 		vocals.volume = 0;
 	}
 
+	#if BROWSER_BUILD
+	var browserShakeEvents:Int = 0;
+	static final ruvCharacter = ~/(^|[-_])ruv(?:yzvat|ina)?(?:$|[-_])/i;
+
+	function browserNoteHit(event:String, note:Note, singer:Character):Void
+	{
+		var before = browserShakeEvents;
+		backend.BrowserLua.onNoteHit(event, notes.members.indexOf(note), Std.int(Math.abs(note.noteData)), note.noteType, note.isSustainNote);
+		if (before == browserShakeEvents && !note.isSustainNote && !note.noAnimation
+			&& singer != null && ruvCharacter.match(singer.curCharacter))
+			camGame.shake(0.01, 0.05, null, false);
+	}
+	#end
+
 	function opponentNoteHit(note:Note):Void
 	{
 		var result:Dynamic = callOnLuas('opponentNoteHitPre', [notes.members.indexOf(note), Math.abs(note.noteData), note.noteType, note.isSustainNote]);
@@ -3014,6 +3119,9 @@ class PlayState extends MusicBeatState
 		note.hitByOpponent = true;
 		
 		stagesFunc(function(stage:BaseStage) stage.opponentNoteHit(note));
+		#if BROWSER_BUILD
+		browserNoteHit('opponentNoteHit', note, note.gfNote ? gf : dad);
+		#end
 		var result:Dynamic = callOnLuas('opponentNoteHit', [notes.members.indexOf(note), Math.abs(note.noteData), note.noteType, note.isSustainNote]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('opponentNoteHit', [note]);
 
@@ -3117,6 +3225,9 @@ class PlayState extends MusicBeatState
 		}
 
 		stagesFunc(function(stage:BaseStage) stage.goodNoteHit(note));
+		#if BROWSER_BUILD
+		browserNoteHit('goodNoteHit', note, note.gfNote ? gf : boyfriend);
+		#end
 		var result:Dynamic = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('goodNoteHit', [note]);
 		if(!note.isSustainNote) invalidateNote(note);
@@ -3144,6 +3255,11 @@ class PlayState extends MusicBeatState
 	}
 
 	override function destroy() {
+		#if BROWSER_BUILD
+		backend.BrowserLua.destroyForSong(this);
+		if (autoPauseBeforeBotplay != null) FlxG.autoPause = autoPauseBeforeBotplay;
+		#end
+
 		if (psychlua.CustomSubstate.instance != null)
 		{
 			closeSubState();
@@ -3172,7 +3288,7 @@ class PlayState extends MusicBeatState
 		#end
 		stagesFunc(function(stage:BaseStage) stage.destroy());
 
-		#if VIDEOS_ALLOWED
+		#if (VIDEOS_ALLOWED || BROWSER_BUILD)
 		if(videoCutscene != null)
 		{
 			videoCutscene.destroy();
@@ -3235,6 +3351,9 @@ class PlayState extends MusicBeatState
 
 		setOnScripts('curBeat', curBeat);
 		callOnScripts('onBeatHit');
+		#if BROWSER_BUILD
+		if (!startingSong && !endingSong) backend.BrowserLua.onBeatHit(curBeat, songName);
+		#end
 	}
 
 	public function characterBopper(beat:Int):Void
@@ -3526,8 +3645,8 @@ class PlayState extends MusicBeatState
 	{
 		if(chartingMode) return;
 
-		var usedPractice:Bool = (ClientPrefs.getGameplaySetting('practice') || ClientPrefs.getGameplaySetting('botplay'));
-		if(cpuControlled) return;
+		var usedPractice:Bool = ClientPrefs.getGameplaySetting('practice');
+		if(cpuControlled || usedBotplay) return;
 
 		for (name in achievesToCheck) {
 			if(!Achievements.exists(name)) continue;
@@ -3564,7 +3683,7 @@ class PlayState extends MusicBeatState
 			else // any FC achievements, name should be "weekFileName_nomiss", e.g: "week3_nomiss";
 			{
 				if(isStoryMode && campaignMisses + songMisses < 1 && Difficulty.getString().toUpperCase() == 'HARD'
-					&& storyPlaylist.length <= 1 && !changedDifficulty && !usedPractice)
+					&& storyPlaylist.length <= 1 && !changedDifficulty && !usedPractice && !campaignUsedBotplay)
 					unlock = true;
 			}
 

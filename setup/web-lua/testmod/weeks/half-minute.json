@@ -1,0 +1,27 @@
+{
+  "songs": [
+    [
+      "Half Minute",
+      "dad",
+      [
+        146,
+        113,
+        253
+      ]
+    ]
+  ],
+  "weekCharacters": [
+    "dad",
+    "bf",
+    "gf"
+  ],
+  "weekBackground": "stage",
+  "weekBefore": "",
+  "storyName": "Daddy Dearest",
+  "weekName": "Half Minute",
+  "startUnlocked": true,
+  "hiddenUntilUnlocked": false,
+  "hideStoryMode": false,
+  "hideFreeplay": false,
+  "difficulties": "Normal"
+}

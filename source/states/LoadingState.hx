@@ -1,5 +1,9 @@
 package states;
 
+import backend.StageData;
+import flixel.FlxState;
+
+#if !BROWSER_BUILD
 import lime.app.Future;
 import sys.thread.FixedThreadPool;
 import haxe.Json;
@@ -9,15 +13,12 @@ import openfl.utils.AssetType;
 import openfl.utils.Assets as OpenFlAssets;
 import flixel.graphics.FlxGraphic;
 import flixel.system.FlxAssets;
-import flixel.FlxState;
 
 import flash.media.Sound;
 
 import backend.Song;
-import backend.StageData;
 import objects.Character;
 
-import sys.thread.Thread;
 import sys.thread.Mutex;
 
 import objects.Note;
@@ -36,8 +37,43 @@ import crowplexus.hscript.Printer;
 #include <thread>
 ')
 #end
+#end
 class LoadingState extends MusicBeatState
 {
+	#if BROWSER_BUILD
+	public static function prepareToSong() {}
+
+	public static function loadAndSwitchState(target:FlxState, stopMusic = false, intrusive:Bool = true)
+	{
+		if (target is PlayState && PlayState.SONG != null)
+		{
+			var owner = FlxG.state;
+			var song = PlayState.SONG;
+			Paths.loadBrowserSongAudio(song.song, song.needsVoices == true).onComplete(_ -> {
+				if (FlxG.state != owner) return;
+				backend.BrowserLua.prepareForSong(song).onComplete(_ -> {
+					if (FlxG.state == owner) switchBrowserState(target, stopMusic);
+				});
+			}).onError(error -> {
+				if (FlxG.state == owner)
+					switchBrowserState(new ErrorState('$error\n\nPress BACK to return to the menu.', null, () -> {
+						MusicBeatState.switchState(PlayState.isStoryMode ? new StoryMenuState() : new FreeplayState());
+					}), false);
+			});
+			return;
+		}
+		switchBrowserState(target, stopMusic);
+	}
+
+	static function switchBrowserState(target:FlxState, stopMusic:Bool)
+	{
+		loadNextDirectory();
+		if (stopMusic && FlxG.sound.music != null)
+			FlxG.sound.music.stop();
+		FlxTransitionableState.skipNextTransIn = true;
+		MusicBeatState.switchState(target);
+	}
+	#else
 	public static var loaded:Int = 0;
 	public static var loadMax:Int = 0;
 
@@ -352,18 +388,6 @@ class LoadingState extends MusicBeatState
 		originalBitmapKeys.clear();
 		// trace('we checked if loaded');
 		return (loaded >= loadMax && initialThreadCompleted);
-	}
-
-	public static function loadNextDirectory()
-	{
-		var directory:String = 'shared';
-		var weekDir:String = StageData.forceNextDirectory;
-		StageData.forceNextDirectory = null;
-
-		if (weekDir != null && weekDir.length > 0 && weekDir != '') directory = weekDir;
-
-		Paths.setCurrentLevel(directory);
-		trace('Setting asset folder to ' + directory);
 	}
 
 	static var isIntrusive:Bool = false;
@@ -842,4 +866,17 @@ class LoadingState extends MusicBeatState
         	return -1;
     	}
     	#end
+	#end
+
+	public static function loadNextDirectory()
+	{
+		var directory:String = 'shared';
+		var weekDir:String = StageData.forceNextDirectory;
+		StageData.forceNextDirectory = null;
+
+		if (weekDir != null && weekDir.length > 0 && weekDir != '') directory = weekDir;
+
+		Paths.setCurrentLevel(directory);
+		trace('Setting asset folder to ' + directory);
+	}
 }

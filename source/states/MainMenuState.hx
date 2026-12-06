@@ -3,7 +3,9 @@ package states;
 import flixel.FlxObject;
 import flixel.effects.FlxFlicker;
 import lime.app.Application;
+#if desktop
 import states.editors.MasterEditorMenu;
+#end
 import options.OptionsState;
 
 enum MainMenuColumn {
@@ -27,7 +29,7 @@ class MainMenuState extends MusicBeatState
 	var optionShit:Array<String> = [
 		'story_mode',
 		'freeplay',
-		#if MODS_ALLOWED 'mods', #end
+		#if (MODS_ALLOWED || BROWSER_BUILD) 'mods', #end
 		'credits'
 	];
 
@@ -298,9 +300,13 @@ class MainMenuState extends MusicBeatState
 						case 'freeplay':
 							MusicBeatState.switchState(new FreeplayState());
 
-						#if MODS_ALLOWED
+						#if (MODS_ALLOWED || BROWSER_BUILD)
 						case 'mods':
+							#if BROWSER_BUILD
+							MusicBeatState.switchState(new ServerModsMenuState());
+							#else
 							MusicBeatState.switchState(new ModsMenuState());
+							#end
 						#end
 
 						#if ACHIEVEMENTS_ALLOWED

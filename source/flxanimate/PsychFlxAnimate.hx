@@ -5,6 +5,7 @@ import flixel.system.FlxAssets.FlxGraphicAsset;
 import flxanimate.frames.FlxAnimateFrames;
 import flxanimate.data.AnimationData;
 import flxanimate.FlxAnimate as OriginalFlxAnimate;
+import openfl.utils.Assets;
 
 class PsychFlxAnimate extends OriginalFlxAnimate
 {
@@ -13,14 +14,22 @@ class PsychFlxAnimate extends OriginalFlxAnimate
 		var animJson:AnimAtlas = null;
 		if(myJson is String)
 		{
-			var trimmed:String = pathOrStr.trim();
+			var animationSource:String = myJson;
+			var trimmed:String = animationSource.trim();
 			trimmed = trimmed.substr(trimmed.length - 5).toLowerCase();
 
-			if(trimmed == '.json') myJson = File.getContent(myJson); //is a path
+			if(trimmed == '.json') myJson = #if sys File.getContent(myJson) #else Assets.getText(myJson) #end;
 			animJson = cast haxe.Json.parse(_removeBOM(myJson));
 		}
 		else animJson = cast myJson;
 
+		#if BROWSER_BUILD
+		// FlxAnimate resolves the sheet path from the atlas argument on JavaScript.
+		anim._loadAtlas(animJson);
+		frames = pathOrStr.toLowerCase().endsWith('.xml')
+			? FlxAnimateFrames.fromSparrow(pathOrStr, img)
+			: FlxAnimateFrames.fromSpriteMap(pathOrStr, img);
+		#else
 		var isXml:Null<Bool> = null;
 		var myData:Dynamic = pathOrStr;
 
@@ -29,12 +38,12 @@ class PsychFlxAnimate extends OriginalFlxAnimate
 
 		if(trimmed == '.json') //Path is json
 		{
-			myData = File.getContent(pathOrStr);
+			myData = #if sys File.getContent(pathOrStr) #else Assets.getText(pathOrStr) #end;
 			isXml = false;
 		}
 		else if (trimmed.substr(1) == '.xml') //Path is xml
 		{
-			myData = File.getContent(pathOrStr);
+			myData = #if sys File.getContent(pathOrStr) #else Assets.getText(pathOrStr) #end;
 			isXml = true;
 		}
 		myData = _removeBOM(myData);
@@ -64,6 +73,7 @@ class PsychFlxAnimate extends OriginalFlxAnimate
 		anim._loadAtlas(animJson);
 		if(!isXml) frames = FlxAnimateFrames.fromSpriteMap(cast myData, img);
 		else frames = FlxAnimateFrames.fromSparrow(cast myData, img);
+		#end
 		origin = anim.curInstance.symbol.transformationPoint;
 	}
 

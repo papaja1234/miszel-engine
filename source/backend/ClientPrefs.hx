@@ -22,6 +22,9 @@ import states.TitleState;
 	public var shaders:Bool = true;
 	public var cacheOnGPU:Bool = #if !switch false #else true #end; // GPU Caching made by Raltyro
 	public var framerate:Int = 60;
+	#if BROWSER_BUILD
+	public var browserFramerate:String = '60 FPS';
+	#end
 	public var camZooms:Bool = true;
 	public var hideHud:Bool = false;
 	public var noteOffset:Int = 0;
@@ -189,6 +192,9 @@ class ClientPrefs {
 		}
 		#end
 
+		#if BROWSER_BUILD
+		applyBrowserFramerate();
+		#else
 		if(data.framerate > FlxG.drawFramerate)
 		{
 			FlxG.updateFramerate = data.framerate;
@@ -199,6 +205,7 @@ class ClientPrefs {
 			FlxG.drawFramerate = data.framerate;
 			FlxG.updateFramerate = data.framerate;
 		}
+		#end
 
 		if(FlxG.save.data.gameplaySettings != null)
 		{
@@ -235,6 +242,14 @@ class ClientPrefs {
 			reloadVolumeKeys();
 		}
 	}
+
+	#if BROWSER_BUILD
+	public static function applyBrowserFramerate():Void
+	{
+		// In this Lime version, the public HTML5 setter treats 60 and above as uncapped.
+		@:privateAccess FlxG.stage.window.application.__backend.framePeriod = data.browserFramerate == 'Match display' ? -1 : 1000 / 60;
+	}
+	#end
 
 	inline public static function getGameplaySetting(name:String, defaultValue:Dynamic = null, ?customDefaultValue:Bool = false):Dynamic
 	{

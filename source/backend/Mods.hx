@@ -95,14 +95,14 @@ class Mods
 	{
 		var foldersToCheck:Array<String> = [];
 		//Main folder
-		if(FileSystem.exists(path + fileToFind))
+		if(#if sys FileSystem.exists(path + fileToFind) #else openfl.utils.Assets.exists(path + fileToFind) #end)
 			foldersToCheck.push(path + fileToFind);
 
 		// Week folder
 		if(Paths.currentLevel != null && Paths.currentLevel != path)
 		{
 			var pth:String = Paths.getFolderPath(fileToFind, Paths.currentLevel);
-			if(!foldersToCheck.contains(pth) && FileSystem.exists(pth))
+			if(!foldersToCheck.contains(pth) && (#if sys FileSystem.exists(pth) #else openfl.utils.Assets.exists(pth) #end))
 				foldersToCheck.push(pth);
 		}
 

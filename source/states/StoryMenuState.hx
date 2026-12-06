@@ -45,6 +45,7 @@ class StoryMenuState extends MusicBeatState
 
 	override function create()
 	{
+		#if BROWSER_BUILD Paths.releaseBrowserSongAudio(); #end
 		Paths.clearStoredMemory();
 		Paths.clearUnusedMemory();
 
@@ -61,9 +62,14 @@ class StoryMenuState extends MusicBeatState
 		{
 			FlxTransitionableState.skipNextTransIn = true;
 			persistentUpdate = false;
+			#if BROWSER_BUILD
+			MusicBeatState.switchState(new states.ErrorState("NO WEEKS ADDED FOR STORY MODE\n\nPress BACK to return to Main Menu.",
+				null, function() MusicBeatState.switchState(new states.MainMenuState())));
+			#else
 			MusicBeatState.switchState(new states.ErrorState("NO WEEKS ADDED FOR STORY MODE\n\nPress ACCEPT to go to the Week Editor Menu.\nPress BACK to return to Main Menu.",
 				function() MusicBeatState.switchState(new states.editors.WeekEditorState()),
 				function() MusicBeatState.switchState(new states.MainMenuState())));
+			#end
 			return;
 		}
 
@@ -312,6 +318,9 @@ class StoryMenuState extends MusicBeatState
 			{
 				PlayState.storyPlaylist = songArray;
 				PlayState.isStoryMode = true;
+				#if BROWSER_BUILD
+				PlayState.seenCutscene = false;
+				#end
 				selectedWeek = true;
 	
 				var diffic = Difficulty.getFilePath(curDifficulty);
@@ -322,6 +331,7 @@ class StoryMenuState extends MusicBeatState
 				Song.loadFromJson(PlayState.storyPlaylist[0].toLowerCase() + diffic, PlayState.storyPlaylist[0].toLowerCase());
 				PlayState.campaignScore = 0;
 				PlayState.campaignMisses = 0;
+				PlayState.campaignUsedBotplay = false;
 			}
 			catch(e:Dynamic)
 			{

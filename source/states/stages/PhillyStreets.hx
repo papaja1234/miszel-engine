@@ -213,7 +213,7 @@ class PhillyStreets extends BaseStage
 		game.inCutscene = true;
 		if(!videoEnded && videoName != null)
 		{
-			#if VIDEOS_ALLOWED
+			#if (VIDEOS_ALLOWED || BROWSER_BUILD)
 			game.startVideo(videoName);
 			game.videoCutscene.finishCallback = game.videoCutscene.onSkip = function()
 			{

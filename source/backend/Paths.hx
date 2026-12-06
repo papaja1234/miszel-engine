@@ -38,6 +38,7 @@ class Paths
 	// haya I love you for the base cache dump I took to the max
 	public static function clearUnusedMemory()
 	{
+		#if !BROWSER_BUILD
 		// clear non local assets in the tracked assets list
 		for (key in currentTrackedAssets.keys())
 		{
@@ -51,6 +52,7 @@ class Paths
 
 		// run the garbage collector for good measure lmfao
 		System.gc();
+		#end
 	}
 
 	// define the locally tracked assets
@@ -59,12 +61,17 @@ class Paths
 	@:access(flixel.system.frontEnds.BitmapFrontEnd._cache)
 	public static function clearStoredMemory()
 	{
+		#if BROWSER_BUILD
+		// Let Flixel preserve persistent graphics and bitmaps that are still in use.
+		FlxG.bitmap.clearCache();
+		#else
 		// clear anything not in the tracked assets list
 		for (key in FlxG.bitmap._cache.keys())
 		{
 			if (!currentTrackedAssets.exists(key))
 				destroyGraphic(FlxG.bitmap.get(key));
 		}
+		#end
 
 		// clear all sounds that are cached
 		for (key => asset in currentTrackedSounds)
@@ -82,6 +89,7 @@ class Paths
 
 	public static function freeGraphicsFromMemory()
 	{
+		#if !BROWSER_BUILD
 		var protectedGfx:Array<FlxGraphic> = [];
 		function checkForGraphics(spr:Dynamic)
 		{
@@ -133,6 +141,7 @@ class Paths
 				}
 			}
 		}
+		#end
 	}
 
 	inline static function destroyGraphic(graphic:FlxGraphic)
@@ -147,8 +156,30 @@ class Paths
 	static public function setCurrentLevel(name:String)
 		currentLevel = name.toLowerCase();
 
+	#if BROWSER_BUILD
+	public static function browserModImage(file:String, ?parentFolder:String):Null<String>
+	{
+		if (Mods.currentModDirectory == null || Mods.currentModDirectory == '') return null;
+		var folder = parentFolder == null ? '' : '$parentFolder/';
+		var id = 'servermods/${Mods.currentModDirectory}/$folder$file';
+		if (OpenFlAssets.exists(id, IMAGE)) return id;
+		var lower = id.toLowerCase();
+		for (candidate in OpenFlAssets.list(IMAGE))
+			if (candidate.toLowerCase() == lower) return candidate;
+		return null;
+	}
+	#end
+
 	public static function getPath(file:String, ?type:AssetType = TEXT, ?parentfolder:String, ?modsAllowed:Bool = true):String
 	{
+		#if BROWSER_BUILD
+		if (modsAllowed && Mods.currentModDirectory != null && Mods.currentModDirectory != '')
+		{
+			var modFile = parentfolder == null ? file : '$parentfolder/$file';
+			var modPath = 'servermods/${Mods.currentModDirectory}/$modFile';
+			if (OpenFlAssets.exists(modPath, type)) return modPath;
+		}
+		#end
 		#if MODS_ALLOWED
 		if(modsAllowed)
 		{
@@ -198,11 +229,15 @@ class Paths
 
 	static public function video(key:String)
 	{
+		#if BROWSER_BUILD
+		return getPath('$key.$VIDEO_EXT', BINARY, 'videos');
+		#else
 		#if MODS_ALLOWED
 		var file:String = modsVideo(key);
 		if(FileSystem.exists(file)) return file;
 		#end
 		return 'assets/videos/$key.$VIDEO_EXT';
+		#end
 	}
 
 	inline static public function sound(key:String, ?modsAllowed:Bool = true):Sound
@@ -229,6 +264,19 @@ class Paths
 	static public function image(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxGraphic
 	{
 		key = Language.getFileTranslation('images/$key') + '.png';
+		#if BROWSER_BUILD
+		var modImage = browserModImage(key, parentFolder);
+		if (modImage != null)
+		{
+			var cached = currentTrackedAssets.get(modImage);
+			if (cached != null)
+			{
+				localTrackedAssets.push(modImage);
+				return cached;
+			}
+			return cacheBitmap(modImage, null, OpenFlAssets.getBitmapData(modImage), allowGPU);
+		}
+		#end
 		var bitmap:BitmapData = null;
 		if (currentTrackedAssets.exists(key))
 		{
@@ -256,6 +304,7 @@ class Paths
 			}
 		}
 
+		#if !BROWSER_BUILD
 		if (allowGPU && ClientPrefs.data.cacheOnGPU && bitmap.image != null)
 		{
 			bitmap.lock();
@@ -270,6 +319,7 @@ class Paths
 			bitmap.image = null;
 			bitmap.readable = true;
 		}
+		#end
 
 		var graph:FlxGraphic = FlxGraphic.fromBitmapData(bitmap, false, key);
 		graph.persist = true;
@@ -302,6 +352,9 @@ class Paths
 
 	public static function fileExists(key:String, type:AssetType, ?ignoreMods:Bool = false, ?parentFolder:String = null)
 	{
+		#if BROWSER_BUILD
+		if (!ignoreMods && type == IMAGE && browserModImage(key, parentFolder) != null) return true;
+		#end
 		#if MODS_ALLOWED
 		if(!ignoreMods)
 		{
@@ -421,9 +474,101 @@ class Paths
 	}
 
 	public static var currentTrackedSounds:Map<String, Sound> = [];
+
+	@:allow(backend.BrowserLua)
+	static function getSoundPath(key:String, path:String, modsAllowed:Bool):String
+	{
+		var translatedKey:String = Language.getFileTranslation(key);
+		var file:String = getPath('$translatedKey.$SOUND_EXT', SOUND, path, modsAllowed);
+		#if BROWSER_BUILD
+		if (!OpenFlAssets.exists(file, SOUND))
+			file = getPath('$translatedKey.ogg', SOUND, path, modsAllowed);
+		if (!OpenFlAssets.exists(file, SOUND))
+			file = getPath('$translatedKey.wav', SOUND, path, modsAllowed);
+		#end
+		return file;
+	}
+
+	#if BROWSER_BUILD
+	static var browserSongSounds:Map<String, Sound> = [];
+	static var browserSongKey:String;
+
+	public static function releaseBrowserSongAudio():Void
+	{
+		for (sound in browserSongSounds)
+			sound.close();
+		browserSongSounds.clear();
+		browserSongKey = null;
+	}
+
+	public static function loadBrowserSongAudio(song:String, needsVoices:Bool):lime.app.Future<Bool>
+	{
+		var folder = formatToSongPath(song);
+		var songKey = '${Mods.currentModDirectory}:$folder:$needsVoices';
+		if (browserSongKey == songKey)
+			return lime.app.Future.withValue(true);
+
+		releaseBrowserSongAudio();
+		var promise = new lime.app.Promise<Bool>();
+		var instrumental = getSoundPath('$folder/Inst', 'songs', true);
+		if (!OpenFlAssets.exists(instrumental, SOUND))
+		{
+			promise.error('Missing instrumental for $song');
+			return promise.future;
+		}
+
+		var files = [instrumental];
+		if (needsVoices)
+		{
+			var bundledSongs = 'assets/songs/';
+			var modSongs = 'servermods/${Mods.currentModDirectory}/songs/';
+			for (asset in Assets.list())
+			{
+				var directory = asset.startsWith(modSongs) ? modSongs : bundledSongs;
+				if (!asset.startsWith('$directory$folder/Voices') || !(asset.endsWith('.mp3') || asset.endsWith('.ogg') || asset.endsWith('.wav')))
+					continue;
+				var stem = haxe.io.Path.withoutExtension(asset).substr(directory.length);
+				var file = getSoundPath(stem, 'songs', true);
+				if (!files.contains(file)) files.push(file);
+			}
+		}
+
+		var remaining = files.length;
+		function finish()
+		{
+			if (--remaining != 0) return;
+			if (!browserSongSounds.exists(instrumental))
+			{
+				releaseBrowserSongAudio();
+				promise.error('Could not load the instrumental for $song');
+				return;
+			}
+			browserSongKey = songKey;
+			promise.complete(true);
+		}
+
+		for (file in files)
+		{
+			// The current song owns its buffers so they can be unloaded on exit.
+			OpenFlAssets.loadSound(file, false).onComplete(sound -> {
+				browserSongSounds.set(file, sound);
+				finish();
+			}).onError(error -> {
+				trace('Could not load song audio $file: $error');
+				finish();
+			});
+		}
+		return promise.future;
+	}
+	#end
+
 	public static function returnSound(key:String, ?path:String, ?modsAllowed:Bool = true, ?beepOnNull:Bool = true)
 	{
-		var file:String = getPath(Language.getFileTranslation(key) + '.$SOUND_EXT', SOUND, path, modsAllowed);
+		var file = getSoundPath(key, path, modsAllowed);
+		#if BROWSER_BUILD
+		if (path == 'songs')
+			return browserSongSounds.get(file);
+		#end
 
 		//trace('precaching sound: $file');
 		if(!currentTrackedSounds.exists(file))
@@ -500,13 +645,15 @@ class Paths
 		if(spriteJson != null)
 		{
 			changedAtlasJson = true;
-			spriteJson = File.getContent(spriteJson);
+			#if !BROWSER_BUILD
+			spriteJson = #if sys File.getContent(spriteJson) #else OpenFlAssets.getText(spriteJson) #end;
+			#end
 		}
 
 		if(animationJson != null) 
 		{
 			changedAnimJson = true;
-			animationJson = File.getContent(animationJson);
+			animationJson = #if sys File.getContent(animationJson) #else OpenFlAssets.getText(animationJson) #end;
 		}
 
 		// is folder or image path
@@ -520,7 +667,13 @@ class Paths
 
 				if(!changedAtlasJson)
 				{
-					spriteJson = getTextFromFile('images/$originalPath/spritemap$st.json');
+					var atlasKey = 'images/$originalPath/spritemap$st.json';
+					#if BROWSER_BUILD
+					var atlasPath = getPath(atlasKey, TEXT);
+					spriteJson = OpenFlAssets.exists(atlasPath, TEXT) ? atlasPath : null;
+					#else
+					spriteJson = getTextFromFile(atlasKey);
+					#end
 					if(spriteJson != null)
 					{
 						//trace('found Sprite Json');

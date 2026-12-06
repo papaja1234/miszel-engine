@@ -45,8 +45,13 @@ class PauseSubState extends MusicBeatSubstate
 			menuItemsOG.insert(3 + num, 'End Song');
 			menuItemsOG.insert(4 + num, 'Toggle Practice Mode');
 			menuItemsOG.insert(5 + num, 'Toggle Botplay');
-		} else if(PlayState.instance.practiceMode && !PlayState.instance.startingSong)
-			menuItemsOG.insert(3, 'Skip Time');
+		}
+		else
+		{
+			if(PlayState.instance.practiceMode && !PlayState.instance.startingSong)
+				menuItemsOG.insert(3, 'Skip Time');
+			menuItemsOG.insert(menuItemsOG.indexOf('Options'), 'Toggle Botplay');
+		}
 		menuItems = menuItemsOG;
 
 		for (i in 0...Difficulty.list.length) {
@@ -298,11 +303,14 @@ class PauseSubState extends MusicBeatSubstate
 					PlayState.instance.unspawnNotes = [];
 					PlayState.instance.finishSong(true);
 				case 'Toggle Botplay':
-					PlayState.instance.cpuControlled = !PlayState.instance.cpuControlled;
+					var enabled = !PlayState.instance.cpuControlled;
+					PlayState.instance.setBotplay(enabled);
 					PlayState.changedDifficulty = true;
-					PlayState.instance.botplayTxt.visible = PlayState.instance.cpuControlled;
-					PlayState.instance.botplayTxt.alpha = 1;
-					PlayState.instance.botplaySine = 0;
+					if (!PlayState.chartingMode)
+					{
+						ClientPrefs.data.gameplaySettings.set('botplay', enabled);
+						ClientPrefs.saveSettings();
+					}
 				case 'Options':
 					PlayState.instance.paused = true; // For lua
 					PlayState.instance.vocals.volume = 0;

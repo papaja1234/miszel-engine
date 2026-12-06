@@ -1,5 +1,7 @@
 package options;
 
+import options.Option;
+
 import objects.Note;
 import objects.StrumNote;
 import objects.NoteSplash;

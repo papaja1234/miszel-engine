@@ -5,6 +5,9 @@ class HealthIcon extends FlxSprite
 	public var sprTracker:FlxSprite;
 	private var isPlayer:Bool = false;
 	private var char:String = '';
+	#if BROWSER_BUILD
+	private var iconMod:String;
+	#end
 
 	public function new(char:String = 'face', isPlayer:Bool = false, ?allowGPU:Bool = true)
 	{
@@ -24,12 +27,19 @@ class HealthIcon extends FlxSprite
 
 	private var iconOffsets:Array<Float> = [0, 0];
 	public function changeIcon(char:String, ?allowGPU:Bool = true) {
-		if(this.char != char) {
+		if(this.char != char #if BROWSER_BUILD || iconMod != Mods.currentModDirectory #end) {
 			var name:String = 'icons/' + char;
+			#if BROWSER_BUILD
+			iconMod = Mods.currentModDirectory;
+			var legacy = 'icons/icon-' + char;
+			if (Paths.browserModImage('images/' + name + '.png') == null
+				&& Paths.browserModImage('images/' + legacy + '.png') != null)
+				name = legacy;
+			#end
 			if(!Paths.fileExists('images/' + name + '.png', IMAGE)) name = 'icons/icon-' + char; //Older versions of psych engine's support
 			if(!Paths.fileExists('images/' + name + '.png', IMAGE)) name = 'icons/icon-face'; //Prevents crash from missing icon
 			
-			var graphic = Paths.image(name, allowGPU);
+			var graphic = Paths.image(name, null, allowGPU);
 			var iSize:Float = Math.round(graphic.width / graphic.height);
 			loadGraphic(graphic, true, Math.floor(graphic.width / iSize), Math.floor(graphic.height));
 			iconOffsets[0] = (width - 150) / iSize;

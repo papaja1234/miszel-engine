@@ -61,13 +61,18 @@ class WeekData {
 		return weekFile;
 	}
 
-	// HELP: Is there any way to convert a WeekFile to WeekData without having to put all variables there manually? I'm kind of a noob in haxe lmao
 	public function new(weekFile:WeekFile, fileName:String) {
-		// here ya go - MiguelItsOut
-		for (field in Reflect.fields(weekFile))
-			if(Reflect.fields(this).contains(field)) // Reflect.hasField() won't fucking work :/
-				Reflect.setProperty(this, field, Reflect.getProperty(weekFile, field));
-
+		songs = weekFile.songs;
+		weekCharacters = weekFile.weekCharacters;
+		weekBackground = weekFile.weekBackground;
+		weekBefore = weekFile.weekBefore ?? '';
+		storyName = weekFile.storyName;
+		weekName = weekFile.weekName;
+		startUnlocked = weekFile.startUnlocked == true;
+		hiddenUntilUnlocked = weekFile.hiddenUntilUnlocked == true;
+		hideStoryMode = weekFile.hideStoryMode == true;
+		hideFreeplay = weekFile.hideFreeplay == true;
+		difficulties = weekFile.difficulties;
 		this.fileName = fileName;
 	}
 
@@ -109,6 +114,24 @@ class WeekData {
 				}
 			}
 		}
+
+		#if BROWSER_BUILD
+		var modWeekPath = ~/^servermods\/([^\/]+)\/weeks\/([^\/]+)\.json$/;
+		for (path in Assets.list(TEXT))
+		{
+			if (!modWeekPath.match(path)) continue;
+			var folder = modWeekPath.matched(1);
+			var id = modWeekPath.matched(2);
+			if (weeksLoaded.exists(id)) continue;
+			var week = getWeekFile(path);
+			if (week == null) continue;
+			var data = new WeekData(week, id);
+			if (isStoryMode != null && (isStoryMode ? data.hideStoryMode : data.hideFreeplay)) continue;
+			data.folder = folder;
+			weeksLoaded.set(id, data);
+			weeksList.push(id);
+		}
+		#end
 
 		#if MODS_ALLOWED
 		for (i in 0...directories.length) {

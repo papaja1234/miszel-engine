@@ -1,0 +1,4 @@
+{
+    "stylua.targetReleaseVersion": "latest",
+    "python-envs.defaultEnvManager": "ms-python.python:system"
+}

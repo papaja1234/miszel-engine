@@ -6,6 +6,9 @@ import flixel.addons.display.FlxPieDial;
 import hxvlc.flixel.FlxVideoSprite;
 #end
 
+#if BROWSER_BUILD
+typedef VideoSprite = BrowserVideoSprite;
+#else
 class VideoSprite extends FlxSpriteGroup {
 	#if VIDEOS_ALLOWED
 	public var finishCallback:Void->Void = null;
@@ -168,3 +171,4 @@ class VideoSprite extends FlxSpriteGroup {
 	public function pause() videoSprite?.pause();
 	#end
 }
+#end

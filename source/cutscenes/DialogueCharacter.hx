@@ -66,7 +66,15 @@ class DialogueCharacter extends FlxSprite
 		rawJson = File.getContent(path);
 
 		#else
-		var path:String = Paths.getSharedPath(characterPath);
+		var path:String = #if BROWSER_BUILD Paths.getPath(characterPath, TEXT) #else Paths.getSharedPath(characterPath) #end;
+		#if BROWSER_BUILD
+		if (!Assets.exists(path, TEXT))
+			path = Paths.getPath('images/dialogue/' + character.toLowerCase() + '.json', TEXT);
+		// Older MFM charts use the full name for the portrait stored as sel.json.
+		if (!Assets.exists(path, TEXT) && character.toLowerCase() == 'selever')
+			path = Paths.getPath('images/dialogue/sel.json', TEXT);
+		if (!Assets.exists(path, TEXT)) path = Paths.getSharedPath('images/dialogue/' + DEFAULT_CHARACTER + '.json');
+		#end
 		rawJson = Assets.getText(path);
 		#end
 		

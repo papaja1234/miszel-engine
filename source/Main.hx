@@ -64,7 +64,11 @@ class Main extends Sprite
 
 	public static function main():Void
 	{
+		#if BROWSER_BUILD
+		backend.BrowserModAssets.load().onComplete(_ -> Lib.current.addChild(new Main()));
+		#else
 		Lib.current.addChild(new Main());
+		#end
 	}
 
 	public function new()
@@ -174,6 +178,13 @@ class Main extends Sprite
 		#if html5
 		FlxG.autoPause = false;
 		FlxG.mouse.visible = false;
+		#end
+		#if BROWSER_BUILD
+		backend.BrowserLua.loadGlobalScripts();
+		ClientPrefs.applyBrowserFramerate();
+		// Flixel resets the stage frame rate when the window changes focus.
+		FlxG.stage.window.onFocusIn.add(ClientPrefs.applyBrowserFramerate, false, -100);
+		FlxG.stage.window.onFocusOut.add(ClientPrefs.applyBrowserFramerate, false, -100);
 		#end
 
 		FlxG.fixedTimestep = false;

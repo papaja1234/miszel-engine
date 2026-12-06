@@ -54,6 +54,7 @@ class FreeplayState extends MusicBeatState
 
 	override function create()
 	{
+		#if BROWSER_BUILD Paths.releaseBrowserSongAudio(); #end
 		//Paths.clearStoredMemory();
 		//Paths.clearUnusedMemory();
 		
@@ -70,9 +71,14 @@ class FreeplayState extends MusicBeatState
 		{
 			FlxTransitionableState.skipNextTransIn = true;
 			persistentUpdate = false;
+			#if BROWSER_BUILD
+			MusicBeatState.switchState(new states.ErrorState("NO WEEKS ADDED FOR FREEPLAY\n\nPress BACK to return to Main Menu.",
+				null, function() MusicBeatState.switchState(new states.MainMenuState())));
+			#else
 			MusicBeatState.switchState(new states.ErrorState("NO WEEKS ADDED FOR FREEPLAY\n\nPress ACCEPT to go to the Week Editor Menu.\nPress BACK to return to Main Menu.",
 				function() MusicBeatState.switchState(new states.editors.WeekEditorState()),
 				function() MusicBeatState.switchState(new states.MainMenuState())));
+			#end
 			return;
 		}
 
@@ -210,6 +216,9 @@ class FreeplayState extends MusicBeatState
 	}
 
 	var instPlaying:Int = -1;
+	#if BROWSER_BUILD
+	var loadingPreview:Bool = false;
+	#end
 	public static var vocals:FlxSound = null;
 	public static var opponentVocals:FlxSound = null;
 	var holdTime:Float = 0;
@@ -217,6 +226,13 @@ class FreeplayState extends MusicBeatState
 	var stopMusicPlay:Bool = false;
 	override function update(elapsed:Float)
 	{
+		#if BROWSER_BUILD
+		if (loadingPreview || stopMusicPlay)
+		{
+			super.update(elapsed);
+			return;
+		}
+		#end
 		if(WeekData.weeksList.length < 1)
 			return;
 
@@ -313,6 +329,7 @@ class FreeplayState extends MusicBeatState
 				player.switchPlayMusic();
 
 				FlxG.sound.playMusic(Paths.music('freakyMenu'), 0);
+				#if BROWSER_BUILD Paths.releaseBrowserSongAudio(); #end
 				FlxTween.tween(FlxG.sound.music, {volume: 1}, 1);
 			}
 			else 
@@ -332,71 +349,28 @@ class FreeplayState extends MusicBeatState
 		{
 			if(instPlaying != curSelected && !player.playingMusic)
 			{
-				destroyFreeplayVocals();
-				FlxG.sound.music.volume = 0;
-
 				Mods.currentModDirectory = songs[curSelected].folder;
 				var poop:String = Highscore.formatSong(songs[curSelected].songName.toLowerCase(), curDifficulty);
 				Song.loadFromJson(poop, songs[curSelected].songName.toLowerCase());
-				if (PlayState.SONG.needsVoices)
-				{
-					vocals = new FlxSound();
-					try
-					{
-						var playerVocals:String = getVocalFromCharacter(PlayState.SONG.player1);
-						var loadedVocals = Paths.voices(PlayState.SONG.song, (playerVocals != null && playerVocals.length > 0) ? playerVocals : 'Player');
-						if(loadedVocals == null) loadedVocals = Paths.voices(PlayState.SONG.song);
-						
-						if(loadedVocals != null && loadedVocals.length > 0)
-						{
-							vocals.loadEmbedded(loadedVocals);
-							FlxG.sound.list.add(vocals);
-							vocals.persist = vocals.looped = true;
-							vocals.volume = 0.8;
-							vocals.play();
-							vocals.pause();
-						}
-						else vocals = FlxDestroyUtil.destroy(vocals);
-					}
-					catch(e:Dynamic)
-					{
-						vocals = FlxDestroyUtil.destroy(vocals);
-					}
-					
-					opponentVocals = new FlxSound();
-					try
-					{
-						//trace('please work...');
-						var oppVocals:String = getVocalFromCharacter(PlayState.SONG.player2);
-						var loadedVocals = Paths.voices(PlayState.SONG.song, (oppVocals != null && oppVocals.length > 0) ? oppVocals : 'Opponent');
-						
-						if(loadedVocals != null && loadedVocals.length > 0)
-						{
-							opponentVocals.loadEmbedded(loadedVocals);
-							FlxG.sound.list.add(opponentVocals);
-							opponentVocals.persist = opponentVocals.looped = true;
-							opponentVocals.volume = 0.8;
-							opponentVocals.play();
-							opponentVocals.pause();
-							//trace('yaaay!!');
-						}
-						else opponentVocals = FlxDestroyUtil.destroy(opponentVocals);
-					}
-					catch(e:Dynamic)
-					{
-						//trace('FUUUCK');
-						opponentVocals = FlxDestroyUtil.destroy(opponentVocals);
-					}
-				}
-
-				FlxG.sound.playMusic(Paths.inst(PlayState.SONG.song), 0.8);
-				FlxG.sound.music.pause();
-				instPlaying = curSelected;
-
-				player.playingMusic = true;
-				player.curTime = 0;
-				player.switchPlayMusic();
-				player.pauseOrResume(true);
+				#if BROWSER_BUILD
+				loadingPreview = true;
+				var menuTip = bottomText.text;
+				bottomText.text = 'Loading song audio...';
+				var song = PlayState.SONG;
+				Paths.loadBrowserSongAudio(song.song, song.needsVoices == true).onComplete(_ -> {
+					loadingPreview = false;
+					if (FlxG.state == this) startSongPreview();
+				}).onError(error -> {
+					loadingPreview = false;
+					if (FlxG.state != this) return;
+					bottomText.text = menuTip;
+					missingText.text = Std.string(error);
+					missingText.screenCenter(Y);
+					missingText.visible = missingTextBG.visible = true;
+				});
+				#else
+				startSongPreview();
+				#end
 			}
 			else if (instPlaying == curSelected && player.playingMusic)
 			{
@@ -443,8 +417,9 @@ class FreeplayState extends MusicBeatState
 				Paths.freeGraphicsFromMemory();
 			}
 			LoadingState.prepareToSong();
-			LoadingState.loadAndSwitchState(new PlayState());
-			#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
+			#if BROWSER_BUILD bottomText.text = 'Loading song audio...'; #end
+			LoadingState.loadAndSwitchState(new PlayState(), #if BROWSER_BUILD true #else false #end);
+			#if (!BROWSER_BUILD && !SHOW_LOADING_SCREEN) FlxG.sound.music.stop(); #end
 			stopMusicPlay = true;
 
 			destroyFreeplayVocals();
@@ -463,6 +438,72 @@ class FreeplayState extends MusicBeatState
 		super.update(elapsed);
 	}
 	
+	function startSongPreview():Void
+	{
+		destroyFreeplayVocals();
+		FlxG.sound.music.volume = 0;
+
+		if (PlayState.SONG.needsVoices)
+		{
+			vocals = new FlxSound();
+			try
+			{
+				var playerVocals:String = getVocalFromCharacter(PlayState.SONG.player1);
+				var loadedVocals = Paths.voices(PlayState.SONG.song, (playerVocals != null && playerVocals.length > 0) ? playerVocals : 'Player');
+				if(loadedVocals == null) loadedVocals = Paths.voices(PlayState.SONG.song);
+
+				if(loadedVocals != null && loadedVocals.length > 0)
+				{
+					vocals.loadEmbedded(loadedVocals);
+					FlxG.sound.list.add(vocals);
+					vocals.persist = vocals.looped = true;
+					vocals.volume = 0.8;
+					vocals.play();
+					vocals.pause();
+				}
+				else vocals = FlxDestroyUtil.destroy(vocals);
+			}
+			catch(e:Dynamic)
+			{
+				vocals = FlxDestroyUtil.destroy(vocals);
+			}
+
+			opponentVocals = new FlxSound();
+			try
+			{
+				//trace('please work...');
+				var oppVocals:String = getVocalFromCharacter(PlayState.SONG.player2);
+				var loadedVocals = Paths.voices(PlayState.SONG.song, (oppVocals != null && oppVocals.length > 0) ? oppVocals : 'Opponent');
+
+				if(loadedVocals != null && loadedVocals.length > 0)
+				{
+					opponentVocals.loadEmbedded(loadedVocals);
+					FlxG.sound.list.add(opponentVocals);
+					opponentVocals.persist = opponentVocals.looped = true;
+					opponentVocals.volume = 0.8;
+					opponentVocals.play();
+					opponentVocals.pause();
+					//trace('yaaay!!');
+				}
+				else opponentVocals = FlxDestroyUtil.destroy(opponentVocals);
+			}
+			catch(e:Dynamic)
+			{
+				//trace('FUUUCK');
+				opponentVocals = FlxDestroyUtil.destroy(opponentVocals);
+			}
+		}
+
+		FlxG.sound.playMusic(Paths.inst(PlayState.SONG.song), 0.8);
+		FlxG.sound.music.pause();
+		instPlaying = curSelected;
+
+		player.playingMusic = true;
+		player.curTime = 0;
+		player.switchPlayMusic();
+		player.pauseOrResume(true);
+	}
+
 	function getVocalFromCharacter(char:String)
 	{
 		try

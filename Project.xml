@@ -20,16 +20,17 @@
 	
 	<!-- ______________________ PSYCH ENGINE CUSTOMIZATION ______________________ -->
 
+	<define name="BROWSER_BUILD" if="html5" />
 	<define name="MODS_ALLOWED" if="desktop" />
 	<define name="HSCRIPT_ALLOWED" if="desktop" />
 	<define name="LUA_ALLOWED" if="desktop" />
 	<define name="ACHIEVEMENTS_ALLOWED" />
-	<define name="DISCORD_ALLOWED" />
-	<define name="TRANSLATIONS_ALLOWED" />
+	<define name="DISCORD_ALLOWED" unless="BROWSER_BUILD" />
+	<define name="TRANSLATIONS_ALLOWED" unless="BROWSER_BUILD" />
 	<define name="IRIS_DEBUG"/>
 	
-	<define name="MULTITHREADED_LOADING" /> <!-- UNCOMMENTING THIS LINE WILL ENABLE MULTITHREADED LOADING, WHICH IMPROVES LOADING TIMES, BUT APPARENTLY CAN FREEZE THE GAME ON SONG LOAD IN OLDER PCs? -->
-	<define name="SHOW_LOADING_SCREEN" />
+	<define name="MULTITHREADED_LOADING" unless="BROWSER_BUILD" />
+	<define name="SHOW_LOADING_SCREEN" unless="BROWSER_BUILD" />
 	<define name="PSYCH_WATERMARKS"/> <!-- DELETE THIS TO REMOVE THE PSYCH LOGO FROM LOADING SCREEN -->
 
 	<section if="officialBuild">
@@ -69,13 +70,29 @@
 	<define name="CRASH_HANDLER" if="desktop release" />
 
 	<!-- Assets -->
+	<section if="BROWSER_BUILD">
+		<assets path="setup/web-lua/fengari" rename="lib/fengari" type="template" />
+		<assets path="setup/web-lua/testmod" rename="servermods/testmod" type="template" />
+		<assets path="setup/web-lua/testmod/pack.json" rename="servermods/testmod/pack.json" />
+		<assets path="setup/web-lua/testmod/scripts" rename="servermods/testmod/scripts" include="*.lua" type="text" embed="false" />
+		<assets path="setup/web-lua/testmod/weeks" rename="servermods/testmod/weeks" include="*.json" />
+		<assets path="setup/web-lua/testmod/data" rename="servermods/testmod/data" exclude="achievements.json|settings.json" include="*.json" />
+		<assets path="setup/web-lua/testmod/data" rename="servermods/testmod/data" include="*.lua" type="text" />
+		<assets path="setup/web-lua/testmod/stages" rename="servermods/testmod/stages" include="*.lua" type="text" />
+		<assets path="setup/web-lua/testmod/images" rename="servermods/testmod/images" include="*.png" />
+		<assets path="setup/web-lua/testmod/images" rename="servermods/testmod/images" include="*.xml|*.json|*.txt" exclude="readme.txt" type="text" />
+		<assets path="setup/web-lua/testmod/songs" rename="servermods/testmod/songs" include="*.mp3|*.ogg|*.wav" embed="false" />
+		<assets path="setup/web-lua/testmod/videos" rename="servermods/testmod/videos" include="*.mp4" type="binary" embed="false" />
+		<assets path="assets/videos" include="*.mp4" type="binary" embed="false" />
+	</section>
 	<assets path="assets/fonts" />
 	<assets path="assets/shared"        exclude="*.ogg" if="web"/>
 	<assets path="assets/shared"        exclude="*.mp3" unless="web"/>
 	<assets path="assets/embed"         exclude="*.ogg" if="web" embed="true"/>
 	<assets path="assets/embed"         exclude="*.mp3" unless="web" embed="true"/>
 	<assets path="assets/videos"        if="VIDEOS_ALLOWED"/>
-	<assets path="assets/songs"         exclude="*.ogg" if="web"/>
+	<assets path="assets/songs"         embed="false" if="BROWSER_BUILD"/>
+	<assets path="assets/songs"         exclude="*.ogg" if="web" unless="BROWSER_BUILD"/>
 	<assets path="assets/songs"         exclude="*.mp3" unless="web"/>
 	<assets path="assets/week_assets"   rename="assets" exclude="*.ogg" if="web"/>
 	<assets path="assets/week_assets"   rename="assets" exclude="*.mp3" unless="web"/>
@@ -90,7 +107,10 @@
 	</section>
 
 	<section if="BASE_GAME_FILES">
-		<assets path="assets/base_game" rename="assets" exclude="*.ogg" if="web"/>
+		<assets path="assets/base_game" rename="assets" exclude="songs|videos" if="BROWSER_BUILD"/>
+		<assets path="assets/base_game/songs" rename="assets/songs" embed="false" if="BROWSER_BUILD"/>
+		<assets path="assets/base_game/videos" rename="assets/videos" include="*.mp4" type="binary" embed="false" if="BROWSER_BUILD"/>
+		<assets path="assets/base_game" rename="assets" if="web" unless="BROWSER_BUILD"/>
 		<assets path="assets/base_game" rename="assets" exclude="*.mp3"  unless="web"/>
 		<haxelib name="grig.audio" if="BASE_GAME_FILES"/>
 		<haxelib name="funkin.vis" if="BASE_GAME_FILES"/>
