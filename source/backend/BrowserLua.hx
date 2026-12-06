@@ -59,12 +59,13 @@ class BrowserLua
 		runtime.onload = _ -> {
 			// Fengari's JS bridge passes the receiver before the explicit arguments.
 			compileScript = js.Syntax.code("window.fengari.load({0})", "
-local _, source, path, readProperty, writeProperty, startTimer, makeSprite, addSprite, addAnimation, playAnimation, fireEvent, transform, dialogue = ...
+local _, source, path, readProperty, writeProperty, startTimer, makeSprite, addSprite, addAnimation, playAnimation, fireEvent, transform, dialogue, haxeCode = ...
 local env = setmetatable({}, {__index = _G})
 env._G = env
 env.Function_Stop = '##PSYCHLUA_FUNCTIONSTOP'
 env.Function_Continue = '##PSYCHLUA_FUNCTIONCONTINUE'
 env.startDialogue = function(file, music) return dialogue(nil, file, music) end
+env.runHaxeCode = function(code) return haxeCode(nil, code) end
 env.getProperty = function(property) return readProperty(nil, property) end
 env.setProperty = function(property, value) return writeProperty(nil, property, value) end
 env.runTimer = function(tag, time, loops) return startTimer(nil, tag, time or 1, loops or 1) end
@@ -128,7 +129,8 @@ end
 		try
 		{
 			var dispatch = compileScript(source ?? Assets.getText(path), path, getProperty, setProperty, runTimer,
-				makeSprite, addLuaSprite, addAnimationByPrefix, playAnim, triggerEvent, transformSprite, startDialogue);
+				makeSprite, addLuaSprite, addAnimationByPrefix, playAnim, triggerEvent, transformSprite, startDialogue,
+				(code:String) -> BrowserHaxe.run(activeSong, path, code));
 			scripts.set(path, dispatch);
 			if (activeSong != null) callScript(path, dispatch, 'onCreate');
 		}
@@ -172,6 +174,7 @@ end
 	{
 		if (activeSong != game) return;
 		activeSong = null;
+		BrowserHaxe.clear();
 		skipDialogueCountdown = false;
 		for (timer in timers) timer.cancel();
 		timers.clear();
