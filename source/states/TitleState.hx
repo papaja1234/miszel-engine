@@ -563,9 +563,13 @@ class TitleState extends MusicBeatState
 				#if BROWSER_BUILD
 				case 21:
 					addMoreText('HTML5 Build'); // credTextShit.text += '\nHTML5 Build';
-				#end
 				case 22:
 					skipIntro();
+				#else
+				case 21:
+					skipIntro();
+				#end
+				
 			}
 		}
 	}

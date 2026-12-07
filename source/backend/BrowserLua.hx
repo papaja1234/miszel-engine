@@ -22,6 +22,7 @@ class BrowserLua
 	static var sprites:Map<String, FlxSprite> = [];
 	static var activeSong:PlayState;
 	static var scopedPaths:Array<String> = [];
+	static var eventScripts:Map<String, String> = [];
 	static var runtimeReady:Future<Bool>;
 	static var globalsReady:Future<Bool>;
 	static var globalPacks:Array<String> = [];
@@ -85,6 +86,7 @@ for _, name in ipairs({'getSongPosition','addScore','debugPrint','makeGraphic','
     'setTextAlignment','setTextColor','setTextString','setObjectCamera','addLuaText','removeLuaText','removeLuaSprite'}) do
     env[name] = function(...) return api(nil, name, ...) end
 end
+env.openRickroll = function() return api(nil, 'openRickroll') end
 env.screenWidth = api(nil, 'width')
 env.screenHeight = api(nil, 'height')
 env.startDialogue = function(file, music) return dialogue(nil, file, music) end
@@ -215,6 +217,7 @@ end
 		sprites.clear();
 		for (path in scopedPaths) scripts.remove(path);
 		scopedPaths = [];
+		eventScripts.clear();
 	}
 
 	static function makeSprite(path:String, tag:String, image:String, x:Float, y:Float, kind:Null<String>):Bool
@@ -396,6 +399,8 @@ end
 				if (!chartScript.match(file) || chartScript.matched(1) != pack) continue;
 				var folder = chartScript.matched(2);
 				var name = chartScript.matched(3);
+				if (folder == 'custom_events' && !eventScripts.exists(name))
+					eventScripts.set(name, file);
 				var key = '$folder/$name';
 				if (loaded.exists(key) || !(folder == 'custom_notetypes' ? types : events).exists(name)) continue;
 				loaded.set(key, true);
@@ -490,6 +495,7 @@ end
 		{
 			case 'groupRead' | 'groupWrite': return groupProperty(path, a, b, c, name == 'groupWrite', d);
 			case 'getSongPosition': return Conductor.songPosition;
+			case 'openRickroll': return activeSong.openBrowserRickroll();
 			case 'addScore':
 				activeSong.songScore += Std.int(a);
 				activeSong.RecalculateRating(false, false);
@@ -636,6 +642,12 @@ end
 	public static function onEvent(name:String, value1:String, value2:String, strumTime:Float):Void
 	{
 		if (activeSong == null) return;
+		var script = eventScripts.get(name);
+		if (script != null && !scopedPaths.contains(script))
+		{
+			scopedPaths.push(script);
+			registerScript(script);
+		}
 		for (path => dispatch in scripts)
 			callScript(path, dispatch, 'onEvent', name, value1, value2, strumTime);
 	}

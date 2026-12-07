@@ -1559,8 +1559,8 @@ class PlayState extends MusicBeatState
 	}
 
 	function eventEarlyTrigger(event:EventNote):Float {
-		var returnedValue:Null<Float> = callOnScripts('eventEarlyTrigger', [event.event, event.value1, event.value2, event.strumTime], true);
-		if(returnedValue != null && returnedValue != 0) {
+		var returnedValue:Dynamic = callOnScripts('eventEarlyTrigger', [event.event, event.value1, event.value2, event.strumTime], true);
+		if((returnedValue is Float) && Math.isFinite(returnedValue) && returnedValue != 0) {
 			return returnedValue;
 		}
 
@@ -1576,8 +1576,11 @@ class PlayState extends MusicBeatState
 
 	function makeEvent(event:Array<Dynamic>, i:Int)
 	{
+		var time = Std.parseFloat(Std.string(event[0]));
+		if (!Math.isFinite(time)) return;
+		var offset:Float = ClientPrefs.data.noteOffset;
 		var subEvent:EventNote = {
-			strumTime: event[0] + ClientPrefs.data.noteOffset,
+			strumTime: time + (Math.isFinite(offset) ? offset : 0),
 			event: event[1][i][0],
 			value1: event[1][i][1],
 			value2: event[1][i][2]
@@ -1886,7 +1889,11 @@ class PlayState extends MusicBeatState
 						while(i < notes.length)
 						{
 							var daNote:Note = notes.members[i];
-							if(daNote == null) continue;
+							if(daNote == null)
+							{
+								i++;
+								continue;
+							}
 
 							var strumGroup:FlxTypedGroup<StrumNote> = playerStrums;
 							if(!daNote.mustPress) strumGroup = opponentStrums;
@@ -1987,6 +1994,18 @@ class PlayState extends MusicBeatState
 		iconP2.animation.curAnim.curFrame = (healthBar.percent > 80) ? 1 : 0; //If health is over 80%, change opponent icon to frame 1 (losing icon), otherwise, frame 0 (normal)
 		return health;
 	}
+
+	#if BROWSER_BUILD
+	public function openBrowserRickroll():Bool
+	{
+		if (cpuControlled || paused || endingSong || !canPause) return false;
+		var tab = js.Browser.window.open('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '_blank');
+		if (tab == null) return false;
+		tab.opener = null;
+		openPauseMenu();
+		return true;
+	}
+	#end
 
 	function openPauseMenu()
 	{
@@ -3146,7 +3165,7 @@ class PlayState extends MusicBeatState
 	public function goodNoteHit(note:Note):Void
 	{
 		if(note.wasGoodHit) return;
-		if(cpuControlled && note.ignoreNote) return;
+		if(cpuControlled && (note.ignoreNote #if BROWSER_BUILD || note.hitCausesMiss #end)) return;
 
 		var isSus:Bool = note.isSustainNote; //GET OUT OF MY HEAD, GET OUT OF MY HEAD, GET OUT OF MY HEAD
 		var leData:Int = Math.round(Math.abs(note.noteData));

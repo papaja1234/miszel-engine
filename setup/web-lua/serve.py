@@ -80,7 +80,7 @@ class GameServer(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", help="IPv4 address to listen on")
-    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--port", type=int, default=443)
     parser.add_argument("--cert", type=Path, help="PEM certificate chain for HTTPS")
     parser.add_argument("--key", type=Path, help="PEM private key for HTTPS")
     args = parser.parse_args()
