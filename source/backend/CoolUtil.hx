@@ -7,7 +7,7 @@ class CoolUtil
 {
 	public static function checkForUpdates(url:String = null):String {
 		if (url == null || url.length == 0)
-			url = "https://raw.githubusercontent.com/papaja1234/miszel-engine/refs/heads/Dev-Browser/gitVersion.txt";
+			url = "https://raw.githubusercontent.com/papaja1234/miszel-engine/Dev-Browser/gitVersion.txt";
 		var version:String = states.MainMenuState.psychEngineVersion.trim();
 		if(ClientPrefs.data.checkForUpdates) {
 			trace('checking for updates...');
